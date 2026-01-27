@@ -109,6 +109,22 @@ uv run pixaver gf2sjnty_s0f0d30m0_1280x1600.mp4 --info
 uv run pixaver <video> --unpack-to=frames/
 ```
 
+## Jupyter Notebook
+
+`experiments.ipynb` provides interactive analysis of extracted frames:
+
+```bash
+# Launch Jupyter Lab
+uv run jupyter lab
+```
+
+The notebook includes:
+- Frame loading and visualization from `frames/` directory
+- Creating pixel comparison masks between consecutive frames (white = same pixels, black = different)
+- Statistics on pixel changes between frames
+- Visualization of changed regions
+- Batch analysis of frame sequences
+
 ## Output Format
 
 The --info flag displays:

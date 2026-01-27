@@ -8,3 +8,25 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Video files
+*.mp4
+*.webm
+*.avi
+*.mov
+*.mkv
+
+# Extracted frames and masks
+frames/
+mask_*.bmp
+
+# IDE
+.idea/
+.vscode/
+
+# macOS
+.DS_Store
