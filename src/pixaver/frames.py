@@ -1,11 +1,84 @@
 """Frame extraction and analysis for videos."""
 
 import os
+import typing
+import glob
 from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageSequence
+
+
+def load_frames(path: str) -> list[np.ndarray]:
+    """Load frames from PNG sequence, GIF, or video file.
+
+    Args:
+        path: Directory, glob pattern, or file path.
+
+    Returns:
+        List of frames as numpy arrays (H, W, 3) in RGB format.
+
+    Raises:
+        ValueError: If no frames can be loaded or the path is invalid.
+    """
+    p = Path(path)
+
+    if p.is_dir():
+        files = sorted(f for f in p.iterdir() if f.is_file() and f.suffix.lower() == ".png")
+        if not files:
+            raise ValueError(f"No PNG files found in directory: {path}")
+        return [_load_png_file(f) for f in files]
+
+    if any(ch in path for ch in ["*", "?", "["]):
+        files = sorted(Path(f) for f in glob.glob(path) if Path(f).suffix.lower() == ".png")
+        if not files:
+            raise ValueError(f"No PNG files matched glob: {path}")
+        return [_load_png_file(f) for f in files]
+
+    if p.is_file() and p.suffix.lower() == ".gif":
+        return _load_gif_file(p)
+
+    if p.is_file():
+        return _load_video_file(p)
+
+    raise ValueError(f"Unsupported path: {path}")
+
+
+def _load_png_file(path: Path) -> np.ndarray:
+    img = Image.open(path).convert("RGB")
+    return np.asarray(img, dtype=np.uint8)
+
+
+def _load_gif_file(path: Path) -> list[np.ndarray]:
+    frames = []
+    with Image.open(path) as img:
+        for frame in ImageSequence.Iterator(img):
+            frames.append(np.asarray(frame.convert("RGB"), dtype=np.uint8))
+    if not frames:
+        raise ValueError(f"No frames found in GIF: {path}")
+    return frames
+
+
+def _load_video_file(path: Path) -> list[np.ndarray]:
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise ValueError(f"Cannot open video file: {path}")
+
+    frames = []
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frames.append(frame_rgb)
+    finally:
+        cap.release()
+
+    if not frames:
+        raise ValueError(f"No frames found in video: {path}")
+    return frames
 
 
 def extract_all_frames(video_path: str) -> list[np.ndarray]:
@@ -159,11 +232,11 @@ def find_max_pixel_changes(frames: list[np.ndarray]) -> int:
     return max_changes
 
 
-def save_frames_as_bmp(frames: list[np.ndarray], output_dir: str) -> None:
+def save_frames_as_bmp(frames: typing.Iterable[np.ndarray], output_dir: str) -> None:
     """Save frames as BMP files with sequential numbering.
 
     Args:
-        frames: List of frames in BGR format (OpenCV format)
+        frames: frames in BGR format (OpenCV format)
         output_dir: Directory to save frames to
 
     Raises:
@@ -173,7 +246,7 @@ def save_frames_as_bmp(frames: list[np.ndarray], output_dir: str) -> None:
     Path(output_dir).mkdir(parents=True, exist_ok=True)
 
     # Determine number of digits needed for numbering
-    num_digits = len(str(len(frames)))
+    num_digits = 10
 
     for i, frame in enumerate(frames, start=1):
         # Convert BGR to RGB for PIL
