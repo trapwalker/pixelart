@@ -13,6 +13,7 @@ dependencies = [
     "click>=8.1.0",
     "pillow>=10.0.0",
     "jupyter>=1.1.1",
+    "ipywidgets>=8.0.0",
     "matplotlib>=3.10.8",
 ]
 

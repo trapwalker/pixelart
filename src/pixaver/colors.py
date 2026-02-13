@@ -257,6 +257,154 @@ def _extract_cycle(seq: np.ndarray, period: int) -> list[int]:
     return ordered
 
 
+def extract_snow(
+    frames_indexed: list[np.ndarray],
+    background: np.ndarray,
+    blinking_mask: np.ndarray,
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Extract snow masks and snow colors.
+
+    Snow pixels are those that differ from background, excluding blinking pixels.
+
+    Args:
+        frames_indexed: List of frames (H, W) uint8 palette indices.
+        background: Background frame (H, W) uint8.
+        blinking_mask: Boolean mask (H, W) where True means blinking pixel.
+
+    Returns:
+        (snow_masks, snow_colors)
+        snow_masks: list of (H, W) bool arrays
+        snow_colors: list of (H, W) uint8 arrays, 0 where no snow
+    """
+    if not frames_indexed:
+        raise ValueError("frames_indexed is empty")
+    if background.ndim != 2:
+        raise ValueError("background must be HxW")
+    if blinking_mask.shape != background.shape:
+        raise ValueError("blinking_mask shape mismatch")
+
+    snow_masks: list[np.ndarray] = []
+    snow_colors: list[np.ndarray] = []
+
+    for frame in frames_indexed:
+        if frame.shape != background.shape:
+            raise ValueError("frame shape mismatch")
+        mask = (frame != background) & (~blinking_mask)
+        colors = np.where(mask, frame, 0).astype(np.uint8)
+        snow_masks.append(mask)
+        snow_colors.append(colors)
+
+    return snow_masks, snow_colors
+
+
+def compute_temporal_diff(
+    snow_masks: list[np.ndarray],
+    snow_colors: list[np.ndarray],
+) -> list[dict[str, np.ndarray]]:
+    """Compute added/removed diff between consecutive snow frames.
+
+    Args:
+        snow_masks: list of (H, W) bool arrays.
+        snow_colors: list of (H, W) uint8 arrays with palette indices for snow.
+
+    Returns:
+        List of dicts with keys:
+        - "added_mask": (H, W) bool
+        - "removed_mask": (H, W) bool
+        - "added_colors": (H, W) uint8 (color only where added)
+    """
+    if not snow_masks or not snow_colors:
+        raise ValueError("snow_masks/snow_colors is empty")
+    if len(snow_masks) != len(snow_colors):
+        raise ValueError("snow_masks and snow_colors length mismatch")
+
+    diffs: list[dict[str, np.ndarray]] = []
+
+    prev_mask = None
+    for mask, colors in zip(snow_masks, snow_colors):
+        if prev_mask is None:
+            added_mask = mask.copy()
+            removed_mask = np.zeros_like(mask, dtype=bool)
+        else:
+            added_mask = mask & (~prev_mask)
+            removed_mask = prev_mask & (~mask)
+
+        added_colors = np.where(added_mask, colors, 0).astype(np.uint8)
+
+        diffs.append(
+            {
+                "added_mask": added_mask,
+                "removed_mask": removed_mask,
+                "added_colors": added_colors,
+            }
+        )
+
+        prev_mask = mask
+
+    return diffs
+
+
+def detect_shift(
+    prev_mask: np.ndarray,
+    curr_mask: np.ndarray,
+    dx_candidates: tuple[int, ...] = (-1, 0, 1),
+    dy_candidates: tuple[int, ...] = (0, 1, 2),
+) -> tuple[int, int, float]:
+    """Detect shift between previous and current snow masks.
+
+    Args:
+        prev_mask: (H, W) bool array.
+        curr_mask: (H, W) bool array.
+        dx_candidates: Candidate x shifts to test.
+        dy_candidates: Candidate y shifts to test.
+
+    Returns:
+        (dx, dy, confidence) where confidence is match ratio in [0,1].
+    """
+    if prev_mask.shape != curr_mask.shape:
+        raise ValueError("mask shape mismatch")
+
+    best_dx = 0
+    best_dy = 0
+    best_score = -1.0
+
+    for dx in dx_candidates:
+        for dy in dy_candidates:
+            shifted = _shift_mask(prev_mask, dx, dy)
+            score = _mask_match_ratio(shifted, curr_mask)
+            if score > best_score:
+                best_score = score
+                best_dx = dx
+                best_dy = dy
+
+    return best_dx, best_dy, float(best_score)
+
+
+def _shift_mask(mask: np.ndarray, dx: int, dy: int) -> np.ndarray:
+    h, w = mask.shape
+    shifted = np.zeros_like(mask, dtype=bool)
+
+    x0_src = max(0, -dx)
+    x1_src = min(w, w - dx)
+    y0_src = max(0, -dy)
+    y1_src = min(h, h - dy)
+
+    x0_dst = max(0, dx)
+    x1_dst = min(w, w + dx)
+    y0_dst = max(0, dy)
+    y1_dst = min(h, h + dy)
+
+    if x0_src < x1_src and y0_src < y1_src:
+        shifted[y0_dst:y1_dst, x0_dst:x1_dst] = mask[y0_src:y1_src, x0_src:x1_src]
+
+    return shifted
+
+
+def _mask_match_ratio(a: np.ndarray, b: np.ndarray) -> float:
+    # Percentage of equal pixels.
+    return float(np.mean(a == b))
+
+
 def count_unique_colors_in_frame(frame: np.ndarray) -> int:
     """Count unique colors in a single frame.
 

@@ -85,10 +85,11 @@ def display_info(analyzer: VideoAnalyzer) -> None:
     else:
         click.echo("Кадров (минимальный цикл): не обнаружен")
 
-    # Display color information
+    # Display color information (палитровый режим)
     click.echo()
-    click.echo(f"Цветов (всего в видео): {stats.total_unique_colors}")
-    click.echo(f"Цветов (максимум в кадре): {stats.max_colors_per_frame}")
+    click.echo("Цвета (как в палитровом режиме):")
+    click.echo(f"  всего в видео (общая палитра): {stats.total_unique_colors}")
+    click.echo(f"  в кадре: мин {stats.min_colors_per_frame}, макс {stats.max_colors_per_frame}")
     click.echo(f"Изменений пикселей (максимум): {stats.max_pixel_changes}")
     click.echo()
 
@@ -103,7 +104,7 @@ def unpack_frames(analyzer: VideoAnalyzer, output_dir: str) -> None:
     click.echo(f"Extracting frames to {output_dir}...")
 
     # Get frames
-    video_frames = analyzer.get_frames()
+    video_frames = analyzer.iter_frames()
 
     # Save frames
     frames.save_frames_as_bmp(video_frames, output_dir)

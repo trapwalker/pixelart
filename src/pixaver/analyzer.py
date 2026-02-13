@@ -19,8 +19,9 @@ class VideoStats:
     total_frames: int
     unique_frames: int
     loop_period: int | None
-    total_unique_colors: int
-    max_colors_per_frame: int
+    total_unique_colors: int  # палитра всего видео
+    min_colors_per_frame: int  # минимум уникальных цветов в кадре
+    max_colors_per_frame: int  # максимум уникальных цветов в кадре
     max_pixel_changes: int
 
 
@@ -102,8 +103,9 @@ class VideoAnalyzer:
         total_frames = 0
         unique_frames = 0
         max_changes = 0
+        min_colors = 0
         max_colors = 0
-        all_colors = set()
+        all_colors: set[bytes] = set()
         frame_hashes = []  # Store hashes instead of frames for loop detection
 
         # Process frames one by one
@@ -123,17 +125,11 @@ class VideoAnalyzer:
                 changes = frames.compare_frames(prev_frame, frame)
                 max_changes = max(max_changes, changes)
 
-            # Color analysis (sample frames to save time)
-            if total_frames == 1 or total_frames % max(
-                1, self._video_info["frame_count"] // 100
-            ) == 0:
-                frame_colors = colors.count_unique_colors_in_frame(frame)
-                max_colors = max(max_colors, frame_colors)
-
-                # Collect unique colors
-                pixels = frame.reshape(-1, frame.shape[-1])
-                for pixel in pixels[::10]:  # Sample every 10th pixel
-                    all_colors.add(tuple(pixel))
+            # Палитровый режим: точное число цветов в кадре и общая палитра видео
+            frame_color_count = colors.count_unique_colors_in_frame(frame)
+            max_colors = max(max_colors, frame_color_count)
+            min_colors = frame_color_count if min_colors == 0 else min(min_colors, frame_color_count)
+            all_colors.update(colors.get_unique_colors_in_frame(frame))
 
             # Store frame hash for loop detection
             frame_hash = hashlib.md5(frame.tobytes()).hexdigest()
@@ -161,6 +157,7 @@ class VideoAnalyzer:
             unique_frames=unique_frames,
             loop_period=loop_period,
             total_unique_colors=len(all_colors),
+            min_colors_per_frame=min_colors,
             max_colors_per_frame=max_colors,
             max_pixel_changes=max_changes,
         )
@@ -193,7 +190,7 @@ class VideoAnalyzer:
 
         return None
 
-    def get_frames(self) -> list:
+    def iter_frames(self) -> list:
         """Extract all frames (for unpack operation).
 
         WARNING: Loads all frames into memory.
@@ -201,4 +198,4 @@ class VideoAnalyzer:
         Returns:
             List of frames as numpy arrays
         """
-        return list(frames.frame_iterator(self.video_path))
+        return frames.frame_iterator(self.video_path)
